@@ -7,14 +7,15 @@ import { audioExtension, audioMime } from "./audioFormats";
 import { isReverbSize, type ReverbSize } from "./fx";
 import { defaultEffects, isFxMode, parseGlobalEffects, parseProfile, type EffectProfile, type EffectsSettings, type FxMode } from "./effects";
 import { isPlayMode, type Group, type PlayMode } from "./playRules";
+import { isTriggerMode, type TriggerMode } from "./trigger";
 import { MAX_NOTES, NOTE_TEXT_MAX, NOTE_TITLE_MAX, type Note } from "./notes";
 
 export const FORMAT_NAME = "sampler-project";
-export const FORMAT_VERSION = 10; // 10: weitere Effekte (Vinyl, Filter, Verzerrung, Chorus, Lo-Fi, Echo) // 8: EQ und Hall pro Pad // 7: Farbe der Bank. 6: ausgeblendete Pads // 6: auch ausgeblendete Pads (Position über der Pad-Anzahl) werden gespeichert // 2: Notizen, 3: Wiedergaberegeln und Gruppen. Ältere Versionen bleiben importierbar.
+export const FORMAT_VERSION = 11; // 11: Auslöse-Modi pro Pad // 10: weitere Effekte (Vinyl, Filter, Verzerrung, Chorus, Lo-Fi, Echo) // 8: EQ und Hall pro Pad // 7: Farbe der Bank. 6: ausgeblendete Pads // 6: auch ausgeblendete Pads (Position über der Pad-Anzahl) werden gespeichert // 2: Notizen, 3: Wiedergaberegeln und Gruppen. Ältere Versionen bleiben importierbar.
 export const MAX_ZIP = 500 * 1024 * 1024, MAX_TOTAL = 800 * 1024 * 1024, MAX_FILE = 150 * 1024 * 1024;
 const MAX_ENTRIES = 3000, MAX_JSON = 5 * 1024 * 1024;
 
-export interface PadEntry { index: number; name: string; color: string; volume: number; loop: boolean; soundId: string | null; start?: number; end?: number; key?: string; midiNote?: number; playMode?: PlayMode; groupId?: string; stopTargets?: string[]; note?: string; fadeIn?: number; fadeOut?: number; eqLow?: number; eqMid?: number; eqHigh?: number; reverb?: number; reverbSize?: ReverbSize; fxMode?: FxMode; fxOwn?: EffectProfile }
+export interface PadEntry { index: number; name: string; color: string; volume: number; loop: boolean; soundId: string | null; start?: number; end?: number; key?: string; midiNote?: number; playMode?: PlayMode; groupId?: string; stopTargets?: string[]; note?: string; fadeIn?: number; fadeOut?: number; eqLow?: number; eqMid?: number; eqHigh?: number; reverb?: number; reverbSize?: ReverbSize; fxMode?: FxMode; fxOwn?: EffectProfile; triggerMode?: TriggerMode }
 export interface BankEntry { id: string; name: string; columns: number; padCount: number; pads: PadEntry[]; color?: string }
 export interface SoundEntry { id: string; name: string; file: string }
 export interface ProjectFile { format: string; version: number; name: string; exportedAt: string; banks: BankEntry[]; sounds: SoundEntry[]; notes: Note[]; groups: Group[]; effects: EffectsSettings }
@@ -91,6 +92,10 @@ export function validateProject(raw: unknown): ProjectFile {
         if (!isPlayMode(p.playMode)) fail("Das Projekt ist beschädigt: Wiedergabemodus ungültig.");
         out.playMode = p.playMode;
       }
+      if (p.triggerMode !== undefined) {
+        if (!isTriggerMode(p.triggerMode)) fail("Das Projekt ist beschädigt: Auslöse-Modus ungültig.");
+        out.triggerMode = p.triggerMode;
+      }
       if (p.groupId !== undefined) {
         const g = str(p.groupId, 64, "eine Gruppen-ID");
         if (!SAFE_ID.test(g)) fail("Das Projekt ist beschädigt: Gruppen-ID ungültig.");
@@ -164,7 +169,7 @@ export function buildProjectZip(
       id: b.id, name: b.name, columns: b.columns, padCount: b.padCount, color: b.color,
       pads: Array.from({ length: MAX_PADS }, (_, i) => ({ i, p: store.get(padId(b.id, i)) }))
         .filter((x): x is { i: number; p: PadConfig } => !!x.p && (x.i < b.padCount || !isBlankPad(x.p))) // ausgeblendete Pads nur mit Inhalt
-        .map(({ i, p }): PadEntry => ({ index: i, name: p.name, color: p.color, volume: p.volume, loop: p.loop, soundId: p.soundId, start: p.start, end: p.end, key: p.key, midiNote: p.midiNote, playMode: p.playMode, groupId: p.groupId, stopTargets: p.stopTargets?.length ? p.stopTargets : undefined, note: p.note, fadeIn: p.fadeIn, fadeOut: p.fadeOut, eqLow: p.eqLow, eqMid: p.eqMid, eqHigh: p.eqHigh, reverb: p.reverb, reverbSize: p.reverbSize, fxMode: p.fxMode, fxOwn: p.fxOwn })),
+        .map(({ i, p }): PadEntry => ({ index: i, name: p.name, color: p.color, volume: p.volume, loop: p.loop, soundId: p.soundId, start: p.start, end: p.end, key: p.key, midiNote: p.midiNote, playMode: p.playMode, groupId: p.groupId, stopTargets: p.stopTargets?.length ? p.stopTargets : undefined, note: p.note, fadeIn: p.fadeIn, fadeOut: p.fadeOut, eqLow: p.eqLow, eqMid: p.eqMid, eqHigh: p.eqHigh, reverb: p.reverb, reverbSize: p.reverbSize, fxMode: p.fxMode, fxOwn: p.fxOwn, triggerMode: p.triggerMode })),
     })),
   };
   const files: Zippable = { "project.json": strToU8(JSON.stringify(project, null, 2)) };
@@ -221,7 +226,7 @@ export function resolveImport(parsed: ParsedProject): ResolvedImport {
       if (groupId && !groupIds.has(groupId)) { warnings.push(`„${p.name || "Pad"}“: Wiedergabegruppe fehlt`); groupId = undefined; }
       const targets = (p.stopTargets ?? []).filter((t) => t !== selfId && known.has(t)); // Selbstzuordnung und tote Verweise entfernen
       if ((p.stopTargets?.length ?? 0) !== targets.length) warnings.push(`„${p.name || "Pad"}“: ungültige Stop-Ziele entfernt`);
-      pads.push({ id: selfId, name: p.name, color: p.color, volume: p.volume, loop: p.loop, soundId, start: p.start, end: p.end, key: p.key, midiNote: p.midiNote, playMode: p.playMode, groupId, stopTargets: targets.length ? targets : undefined, note: p.note, fadeIn: p.fadeIn, fadeOut: p.fadeOut, eqLow: p.eqLow, eqMid: p.eqMid, eqHigh: p.eqHigh, reverb: p.reverb, reverbSize: p.reverbSize, fxMode: p.fxMode, fxOwn: p.fxOwn });
+      pads.push({ id: selfId, name: p.name, color: p.color, volume: p.volume, loop: p.loop, soundId, start: p.start, end: p.end, key: p.key, midiNote: p.midiNote, playMode: p.playMode, groupId, stopTargets: targets.length ? targets : undefined, note: p.note, fadeIn: p.fadeIn, fadeOut: p.fadeOut, eqLow: p.eqLow, eqMid: p.eqMid, eqHigh: p.eqHigh, reverb: p.reverb, reverbSize: p.reverbSize, fxMode: p.fxMode, fxOwn: p.fxOwn, triggerMode: p.triggerMode });
     }
     return { id: b.id, name: b.name, columns: b.columns, padCount: b.padCount, color: b.color };
   });

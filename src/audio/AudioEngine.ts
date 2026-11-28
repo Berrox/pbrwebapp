@@ -137,11 +137,12 @@ export class AudioEngine {
   }
 
   /** Stoppt ein Pad (mit seiner Ausblendzeit, mindestens kurz). Der Status wird sofort zurückgesetzt. */
-  stop(padId: string): void {
+  /** fast = sofort (kurz ausgeblendet, z. B. Gate), sonst mit der Ausblendzeit des Pads. */
+  stop(padId: string, fast = false): void {
     const v = this.voices.get(padId);
     if (!v || !this.ctx) return;
     this.voices.delete(padId);
-    this.fadeOut(v, Math.max(FADE_SECONDS, v.fadeOutSec));
+    this.fadeOut(v, fast ? FADE_SECONDS : Math.max(FADE_SECONDS, v.fadeOutSec));
     this.emit();
   }
 
@@ -170,7 +171,7 @@ export class AudioEngine {
   /** Gemeinsame Rausch- und Knistermuster für alle Wiedergaben (werden nur einmal erzeugt). */
   private fxRes(): { noise: AudioBuffer; crackle: AudioBuffer } {
     const ctx = this.ctx!;
-    const make = (data: Float32Array) => { const b = ctx.createBuffer(1, data.length, ctx.sampleRate); b.copyToChannel(data, 0); return b; };
+    const make = (data: Float32Array) => { const b = ctx.createBuffer(1, data.length, ctx.sampleRate); b.copyToChannel(data.slice(), 0); return b; };
     if (!this.noiseBuf) this.noiseBuf = make(generateNoise(ctx.sampleRate));
     if (!this.crackleBuf) this.crackleBuf = make(generateCrackle(ctx.sampleRate));
     return { noise: this.noiseBuf, crackle: this.crackleBuf };
@@ -250,8 +251,8 @@ export class AudioEngine {
       const ctx = this.ctx!;
       const ir = generateIR(ctx.sampleRate, size);
       const buf = ctx.createBuffer(2, ir.left.length, ctx.sampleRate);
-      buf.copyToChannel(ir.left, 0);
-      buf.copyToChannel(ir.right, 1);
+      buf.copyToChannel(ir.left.slice(), 0);
+      buf.copyToChannel(ir.right.slice(), 1);
       const conv = ctx.createConvolver();
       conv.buffer = buf;
       const out = ctx.createGain();

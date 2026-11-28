@@ -116,7 +116,7 @@ const lofi: Build = (r) => {
   inp.connect(dry); dry.connect(out); inp.connect(shaper); shaper.connect(tone); tone.connect(wet); wet.connect(out);
   return k.done({ input: inp, output: out, tail: () => 0, update(p, imm) {
     const t = lofiAudio(p.lofi), s = setter(r.ctx, imm);
-    if (t.bits !== bits) { bits = t.bits; shaper.curve = t.bits >= 16 ? null : quantCurve(t.bits); } // Kurve nur bei geänderter Bit-Tiefe tauschen
+    if (t.bits !== bits) { bits = t.bits; shaper.curve = t.bits >= 16 ? null : quantCurve(t.bits).slice(); } // Kurve nur bei geänderter Bit-Tiefe tauschen
     s(tone.frequency, t.toneHz); s(wet.gain, t.wet); s(dry.gain, 1 - t.wet);
   } });
 };

@@ -2,6 +2,7 @@ import { openDB, type DBSchema } from "idb";
 import { contentHash, uuid } from "../model/ids";
 import type { Note } from "../model/notes";
 import type { Group, PlayMode } from "../model/playRules";
+import type { TriggerMode } from "../model/trigger";
 import type { ReverbSize } from "../model/fx";
 import { parseGlobalEffects, type EffectProfile, type EffectsSettings, type FxMode } from "../model/effects";
 
@@ -11,6 +12,7 @@ export interface PadConfig {
   start?: number; end?: number; // Schnitt in Sekunden (nicht destruktiv); leer = ganzes Sample
   key?: string; midiNote?: number; // Tastaturkürzel (event.code) und MIDI-Note, optional
   playMode?: PlayMode; groupId?: string; stopTargets?: string[]; // Wiedergaberegeln (leer = parallel)
+  triggerMode?: TriggerMode; // Auslösen: Toggle (Standard), Trigger, Gate, One Shot, Hold
   note?: string; // persönliche Notiz zum Pad (an die Pad-ID gebunden)
   fadeIn?: number; fadeOut?: number; // Ein-/Ausblendzeit in Sekunden (leer = aus)
   eqLow?: number; eqMid?: number; eqHigh?: number; reverb?: number; reverbSize?: ReverbSize; // EQ in dB, Hall 0 bis 1 (leer = aus)

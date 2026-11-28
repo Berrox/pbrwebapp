@@ -55,3 +55,6 @@ Projekt: `effects` (`enabled`, `profile` mit `tape` und `radio`, Werte 0 bis 100
 
 ## Nachtrag (weitere Effekte, Version 10)
 `effects.profile` und `fxOwn` können zusätzlich `vinyl`, `filter`, `distortion`, `chorus`, `lofi`, `echo` enthalten, das Tape optional `clicks`. Fehlt etwas, gilt „aus“ beziehungsweise 0. Die App schreibt `"version": 10`; Version 1 bis 9 werden weiter gelesen. Details: `docs/EFFEKTE.md`.
+
+## Nachtrag (Auslöse-Modi, Version 11)
+Pads: optionales Feld `triggerMode` (`trigger`, `gate`, `oneshot`, `hold`; fehlt = Toggle). Die App schreibt `"version": 11`; Version 1 bis 10 werden weiter gelesen. Details: `docs/TRIGGER.md`.

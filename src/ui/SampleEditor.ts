@@ -64,7 +64,7 @@ export function openSampleEditor(o: EditorOptions): void {
   const w = Math.max(300, Math.floor(canvas.clientWidth * dpr)), h = Math.max(100, Math.floor(canvas.clientHeight * dpr));
   canvas.width = w; canvas.height = h;
   const channels = Array.from({ length: o.buffer.numberOfChannels }, (_, i) => o.buffer.getChannelData(i));
-  let peaks = new Float32Array(0);
+  let peaks: Float32Array = new Float32Array(0);
 
   const span = () => view.end - view.start;
   const x = (t: number) => ((t - view.start) / span()) * w;

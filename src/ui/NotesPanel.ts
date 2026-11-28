@@ -67,7 +67,7 @@ export function mountNotes({ store, panel, list, status, addBtn, toggle, onVisib
   }
   store.onList = render;
   store.onState = renderStatus;
-  toggle.addEventListener("click", () => { setVisible(panel.hidden); onVisibility?.(!panel.hidden); });
+  toggle.addEventListener("click", () => { setVisible(panel.hidden === true); onVisibility?.(!panel.hidden); });
   addBtn.addEventListener("click", async () => {
     await store.add();
     (list.querySelector(".note:last-child input") as HTMLInputElement | null)?.focus();

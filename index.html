@@ -114,6 +114,15 @@
           <details class="sec" id="secBehavior">
             <summary><span><b>Verhalten</b><span class="mu" id="sumBehavior"></span></span><span class="chev">›</span></summary>
             <div class="secBody">
+              <label class="fl"><span class="lb">Auslösen</span>
+                <select id="fTrigger">
+                  <option value="toggle">Toggle (Start und Stopp)</option>
+                  <option value="trigger">Trigger (immer neu starten)</option>
+                  <option value="gate">Gate (nur solange gedrückt)</option>
+                  <option value="oneshot">One Shot (einmal komplett)</option>
+                  <option value="hold">Hold (halten, dann ausblenden)</option>
+                </select></label>
+              <p id="fTriggerHelp" class="hint"></p>
               <label class="fl"><span class="lb">Beim Start</span>
                 <select id="fMode">
                   <option value="parallel">Parallel abspielen</option>

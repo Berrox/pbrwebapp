@@ -23,7 +23,8 @@ import { formatClock, formatElapsed, formatRemaining, parseStopwatch, swElapsed,
 import { copyPad, normalizeFade, swapPads } from "./model/padOps";
 import { WakeLockManager, type WakeApi } from "./input/wakelock";
 import { normalizeNote, volumePercent } from "./model/padNotes";
-import { padAction } from "./model/mode";
+import { PressController } from "./model/pressController";
+import { TRIGGER_HELP, effectiveLoop, type TriggerMode } from "./model/trigger";
 import { setupOffline } from "./pwa";
 import { clampRegion } from "./model/region";
 import { MAX_ZIP, ProjectError, parseProjectZip, resolveImport } from "./model/projectFormat";
@@ -141,32 +142,52 @@ function renderGrid(): void {
       const tm = document.createElement("small"); tm.className = "padTime";
       b.append(bar, tm); padLive.set(p.id, { fill, tm });
     }
-    b.addEventListener("pointerdown", (e) => { e.preventDefault(); void onPad(p); });
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const src = `touch:${e.pointerId}`;
+      // Loslassen am Dokument abfangen: das Raster wird bei jedem Start neu gezeichnet, der Finger kann auch vom Pad rutschen
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener("pointerup", up, true); document.removeEventListener("pointercancel", up, true);
+        controller.release(p, src);
+      };
+      document.addEventListener("pointerup", up, true); document.addEventListener("pointercancel", up, true);
+      pressPad(p, src);
+    });
     grid.append(b);
   }
   syncProgress();
 }
 function render(): void { renderTabs(); renderGrid(); renderBackup(); }
 
-async function onPad(p: PadConfig): Promise<void> {
-  engine.unlock(); // wartet nicht (iOS)
-  const action = padAction(editMode ? "edit" : "live", !!p.soundId, engine.isPlaying(p.id));
-  if (action === "edit") { openDialog(p); return; }
-  if (action === "ignore") return; // leere Pads: keine Reaktion, keine Fehlermeldung
-  if (action === "stop") { engine.stop(p.id); return; }
-  if (!p.soundId || loading.has(p.id)) return; // lädt schon: weitere Taps ignorieren
+/** Lädt den Sound und startet das Pad (Regeln werden direkt vor dem Start ausgewertet). true = es läuft jetzt. */
+async function startPad(p: PadConfig): Promise<boolean> {
+  if (!p.soundId || loading.has(p.id)) return false; // lädt schon: weitere Taps ignorieren
   loading.add(p.id);
   try {
     if (!buffers.has(p.soundId)) say("Lade Sound …");
     const buf = await bufferFor(p.soundId);
-    if (!buf) { say(`„${p.name}“: Audiodatei fehlt oder ist defekt.`); return; }
+    if (!buf) { say(`„${p.name}“: Audiodatei fehlt oder ist defekt.`); return false; }
     engine.play(p.id, buf, {
-      volume: p.volume, loop: p.loop, start: p.start, end: p.end,
+      volume: p.volume, loop: effectiveLoop(p.triggerMode, p.loop), start: p.start, end: p.end,
       fadeIn: p.fadeIn, fadeOut: p.fadeOut, fx: fxFromPad(p), fxProfile: fxFor(p) ?? undefined,
       stopIds: computeStops(p, engine.playingIds(), (id) => store.get(id), groups), // erst jetzt ausgewertet, direkt vor dem Start
     });
     if (!engine.running) say("Audio wird reaktiviert … (Display einmal berühren, falls nichts zu hören ist)");
+    return true;
   } finally { loading.delete(p.id); }
+}
+/** Auslöse-Modi: Druck und Loslassen von Antippen, Tasten und MIDI laufen hier zusammen. */
+const controller = new PressController(
+  { isPlaying: (id) => engine.isPlaying(id), start: startPad, stop: (id, fast) => engine.stop(id, fast) },
+  (id) => store.get(id),
+);
+/** Druck auf ein Pad. source z. B. "touch:3", "key:KeyQ", "midi:60". */
+function pressPad(p: PadConfig, source: string): void {
+  engine.unlock(); // wartet nicht (iOS)
+  if (editMode) { openDialog(p); return; }
+  if (!p.soundId) return; // leere Pads: keine Reaktion, keine Fehlermeldung
+  void controller.press(p, source);
 }
 
 const soundNames = new Map<string, string>();
@@ -251,7 +272,7 @@ dialog.addEventListener("close", async () => {
   let conflictMsg = "";
   if (action === "clear") {
     engine.stop(p.id);
-    Object.assign(p, { name: "", soundId: null, start: undefined, end: undefined, key: undefined, midiNote: undefined, playMode: undefined, groupId: undefined, stopTargets: undefined, note: undefined, fadeIn: undefined, fadeOut: undefined, eqLow: undefined, eqMid: undefined, eqHigh: undefined, reverb: undefined, reverbSize: undefined, fxMode: undefined, fxOwn: undefined });
+    Object.assign(p, { name: "", soundId: null, start: undefined, end: undefined, key: undefined, midiNote: undefined, playMode: undefined, triggerMode: undefined, groupId: undefined, stopTargets: undefined, note: undefined, fadeIn: undefined, fadeOut: undefined, eqLow: undefined, eqMid: undefined, eqHigh: undefined, reverb: undefined, reverbSize: undefined, fxMode: undefined, fxOwn: undefined });
   } else if (action === "ok") {
     p.name = $<HTMLInputElement>("fName").value.trim();
     p.color = $<HTMLInputElement>("fColor").value;
@@ -276,7 +297,9 @@ dialog.addEventListener("close", async () => {
     if (mc) conflictMsg += `MIDI-Note ${pendingMidi} ist schon an „${mc.name || "Pad"}“ vergeben und wurde nicht übernommen.`;
     else p.midiNote = pendingMidi;
     const mv = $<HTMLSelectElement>("fMode").value as PlayMode;
-    p.playMode = mv === "parallel" ? undefined : mv; // "parallel" = Standard, wird nicht extra gespeichert
+    p.playMode = mv === "parallel" ? undefined : mv;
+    const tv = $<HTMLSelectElement>("fTrigger").value as TriggerMode;
+    p.triggerMode = tv === "toggle" ? undefined : tv; // Toggle = Standard, wird nicht extra gespeichert
     p.groupId = $<HTMLSelectElement>("fGroup").value || undefined;
     const targets = [...document.querySelectorAll<HTMLInputElement>("#fTargets input:checked")].map((c) => c.value);
     p.stopTargets = targets.length ? targets : undefined;
@@ -391,7 +414,7 @@ $<HTMLInputElement>("pFile").addEventListener("change", async (e) => {
       + (r.warnings.length ? `\n${r.warnings.length} Hinweis(e), z. B.: ${r.warnings[0]}` : "")
       + "\n\nDas aktuelle Projekt wird ERSETZT. Tipp: vorher exportieren.";
     if (!confirm(msg)) { say("Import abgebrochen."); return; }
-    engine.stopAll();
+    engine.stopAll(); controller.forget();
     await notesStore.flush();
     await importResolved(r); // atomar: bei Fehler bleibt das alte Projekt unverändert
     notesStore.replaceAll(r.notes);
@@ -514,6 +537,7 @@ function updateBehaviorUI(): void {
 }
 function fillBehavior(p: PadConfig): void {
   $<HTMLSelectElement>("fMode").value = p.playMode ?? "parallel";
+  $<HTMLSelectElement>("fTrigger").value = p.triggerMode ?? "toggle";
   const sel = $<HTMLSelectElement>("fGroup");
   sel.replaceChildren(new Option("– keine Gruppe –", ""), ...groups.map((g) => new Option(g.name, g.id)));
   sel.value = p.groupId ?? "";
@@ -788,9 +812,10 @@ function refreshView(): void {
   document.querySelectorAll<HTMLButtonElement>("#fPalette .swatch").forEach((b) => b.classList.toggle("on", b.dataset.color === color));
   const sizeSel = $<HTMLSelectElement>("fRevSize"), grp = $<HTMLSelectElement>("fGroup");
   $("sumKlang").textContent = summarizeFx(readFx(), sizeSel.selectedOptions[0]?.text ?? "");
-  $("sumBehavior").textContent = summarizeBehavior($<HTMLSelectElement>("fMode").value as PlayMode, grp.value ? grp.selectedOptions[0]?.text : undefined, document.querySelectorAll("#fTargets input:checked").length);
+  $("sumBehavior").textContent = summarizeBehavior($<HTMLSelectElement>("fMode").value as PlayMode, grp.value ? grp.selectedOptions[0]?.text : undefined, document.querySelectorAll("#fTargets input:checked").length, $<HTMLSelectElement>("fTrigger").value as TriggerMode);
   $("sumControls").textContent = summarizeControls(pendingKey ? keyLabel(pendingKey) : undefined, pendingMidi !== undefined ? noteName(pendingMidi) : undefined);
   $("sumNote").textContent = summarizeNote(note);
+  $("fTriggerHelp").textContent = TRIGGER_HELP[$<HTMLSelectElement>("fTrigger").value as TriggerMode];
   $("sumEffects").textContent = summarizeEffects($<HTMLSelectElement>("fFxMode").value as FxMode, pendingOwn, globalFx);
 }
 $("padForm").addEventListener("input", refreshView);
@@ -914,11 +939,18 @@ $("fxGReset").addEventListener("click", () => {
   renderGlobalCards(); persistGlobalFx(); refreshGlobalFxVoices(); globalAB.refresh();
 });
 
-$("stopAll").addEventListener("pointerdown", (e) => { e.preventDefault(); engine.stopAll(); });
+// ---- Auslöse-Modi: Loslassen von Tasten, Fokusverlust ----
+document.addEventListener("keyup", (e) => controller.releaseSource("key:" + e.code), true);
+window.addEventListener("blur", () => controller.releaseAll()); // Gate und Hold enden, nichts bleibt hängen
+window.addEventListener("pagehide", () => controller.releaseAll());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") controller.releaseAll(); });
+
+$("stopAll").addEventListener("pointerdown", (e) => { e.preventDefault(); engine.stopAll(); controller.forget(); });
 const modeBtn = $("modeBtn");
 
 function setMode(edit: boolean): void {
   editMode = edit;
+  controller.releaseAll(); // beim Moduswechsel nichts gedrückt lassen
   modeBtn.className = edit ? "edit" : "live";
   setIconText(modeBtn, edit ? "pencil" : "lock", edit ? "Bearbeiten" : "Live");
   modeBtn.setAttribute("aria-label", edit ? "Bearbeiten-Modus aktiv. Tippen für Live-Modus." : "Live-Modus aktiv. Tippen zum Bearbeiten.");
@@ -948,26 +980,27 @@ document.addEventListener("keydown", (e) => {
     refreshLearn(); return;
   }
   if (e.key === "Escape" && moreMenu.open) { moreMenu.close(); return; } // Esc schließt zuerst das Menü
-  if (e.key === "Escape" && !anyDialogOpen()) { engine.stopAll(); return; }
+  if (e.key === "Escape" && !anyDialogOpen()) { engine.stopAll(); controller.forget(); return; }
   if (editMode || anyDialogOpen() || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
   const tag = (e.target as HTMLElement).tagName;
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   const p = makePads(cur(), store).find((x) => x.key === e.code); // gilt für die aktuell gewählte Bank
-  if (p) { e.preventDefault(); void onPad(p); }
+  if (p) { e.preventDefault(); pressPad(p, "key:" + e.code); }
 }, true);
 
 let midiStarted = false;
 async function ensureMidi(): Promise<void> {
   if (midiStarted) return;
-  const r = await startMidi(onMidiNote);
+  const r = await startMidi(onMidiNote, onMidiOff);
   midiStarted = r.ok; $("midiState").textContent = r.text;
   if (!r.ok) say(r.text);
 }
+function onMidiOff(note: number): void { controller.releaseSource("midi:" + note); } // Note aus: Gate und Hold enden
 function onMidiNote(note: number): void {
   if (learning === "midi") { pendingMidi = note; learning = null; refreshLearn(); return; }
   if (editMode || anyDialogOpen()) return; // MIDI löst nur im Live-Modus Pads aus
   const p = makePads(cur(), store).find((x) => x.midiNote === note);
-  if (p) void onPad(p);
+  if (p) pressPad(p, "midi:" + note);
 }
 $("fKeyLearn").addEventListener("click", () => { learning = "key"; refreshLearn(); });
 $("fKeyClear").addEventListener("click", () => { pendingKey = undefined; learning = null; refreshLearn(); });

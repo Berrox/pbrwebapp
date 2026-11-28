@@ -1,6 +1,7 @@
 // Kurzfassungen für den Pad-Dialog (zugeklappte Bereiche). Reine Logik, ohne Browser.
 import type { Fx } from "./fx";
 import type { PlayMode } from "./playRules";
+import { TRIGGER_LABEL, type TriggerMode } from "./trigger";
 import { KIND_SHORT, activeKinds, type EffectProfile, type EffectsSettings, type FxMode } from "./effects";
 
 const sign = (v: number): string => `${v > 0 ? "+" : ""}${v}`;
@@ -13,8 +14,9 @@ export function summarizeFx(fx: Fx, sizeName: string): string {
   const rev = fx.reverb > 0 ? `Hall ${Math.round(fx.reverb * 100)} % ${sizeName}` : "Hall aus";
   return `${eq} · ${rev}`;
 }
-export function summarizeBehavior(mode: PlayMode, groupName: string | undefined, targets: number): string {
-  return MODE_NAME[mode] + (mode === "stopSelected" ? ` (${targets})` : "") + (groupName ? ` · Gruppe „${groupName}“` : "");
+export function summarizeBehavior(mode: PlayMode, groupName: string | undefined, targets: number, trigger?: TriggerMode): string {
+  const t = trigger && trigger !== "toggle" ? `${TRIGGER_LABEL[trigger]} · ` : ""; // Toggle ist der Standard und wird nicht genannt
+  return t + MODE_NAME[mode] + (mode === "stopSelected" ? ` (${targets})` : "") + (groupName ? ` · Gruppe „${groupName}“` : "");
 }
 export function summarizeControls(key: string | undefined, midi: string | undefined): string {
   return `${key ? "Taste " + key : "Taste –"} · ${midi ? "MIDI " + midi : "MIDI aus"}`;
